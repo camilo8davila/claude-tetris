@@ -1,0 +1,130 @@
+name: Claude Issue Triage
+
+on:
+  issues:
+    types: [opened, edited]
+
+concurrency:
+  group: triage-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    if: github.event.sender.type != 'Bot'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Ensure labels exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          declare -a LABELS=(
+            "bug|d73a4a|Algo no funciona como debería"
+            "feature|a2eeef|Nueva funcionalidad"
+            "enhancement|84b6eb|Mejora de algo existente"
+            "docs|0075ca|Documentación"
+            "question|d876e3|Duda o pregunta"
+            "area:gameplay|c2e0c6|Lógica de juego (piezas, colisión, rotación, líneas)"
+            "area:rendering|c2e0c6|Dibujo en canvas (draw, drawBlock, drawNext)"
+            "area:input|c2e0c6|Manejo de teclado / controles"
+            "area:scoring|c2e0c6|Puntaje, líneas, nivel"
+            "area:ui|c2e0c6|HTML/CSS, HUD, layout"
+            "area:ci|c2e0c6|GitHub Actions / workflows"
+            "priority:high|b60205|Prioridad alta"
+            "priority:medium|fbca04|Prioridad media"
+            "priority:low|0e8a16|Prioridad baja"
+            "complexity:s|c5def5|Cambio pequeño"
+            "complexity:m|c5def5|Cambio mediano"
+            "complexity:l|c5def5|Cambio grande"
+            "needs-info|e4e669|Falta información para poder diagnosticar"
+          )
+          for entry in "${LABELS[@]}"; do
+            IFS='|' read -r name color desc <<< "$entry"
+            gh label create "$name" --color "$color" --description "$desc" --force
+          done
+
+      - name: Run Claude Code triage
+        id: claude-triage
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: |
+            --allowed-tools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue edit:*),Bash(gh issue comment:*),Bash(gh label list:*)"
+          prompt: |
+            Eres el encargado de triage de issues de este repo (Tetris en JS vanilla, ver CLAUDE.md).
+
+            El issue a analizar es el #${{ github.event.issue.number }} en ${{ github.repository }}.
+
+            Pasos:
+
+            1. Lee el issue completo con:
+               gh issue view ${{ github.event.issue.number }} --repo ${{ github.repository }} --json title,body,labels,comments
+
+            2. Lee CLAUDE.md y el código relevante (game.js, index.html, style.css) para entender la
+               arquitectura real (board, piezas, colisión, wall kicks, locking, scoring, ghost piece,
+               input, rendering) y así diagnosticar contra el código real, citando funciones y líneas
+               concretas de game.js cuando aplique.
+
+            3. Clasifica el issue eligiendo ÚNICAMENTE de esta lista cerrada de labels (no inventes
+               labels nuevos):
+               - Tipo (elige 1): bug, feature, enhancement, docs, question
+               - Área (elige 1-2): area:gameplay, area:rendering, area:input, area:scoring, area:ui, area:ci
+               - Prioridad (elige 1): priority:high, priority:medium, priority:low
+               - Complejidad (elige 1): complexity:s, complexity:m, complexity:l
+               - Si falta información clave para diagnosticar bien, añade también: needs-info
+
+               Aplica los labels con:
+               gh issue edit ${{ github.event.issue.number }} --repo ${{ github.repository }} --add-label "label1,label2,..."
+
+            4. Publica (o actualiza) un comentario de diagnóstico en ESPAÑOL con este formato exacto,
+               empezando siempre por el marcador HTML en la primera línea:
+
+               <!-- claude-triage -->
+               ## 🔎 Diagnóstico automático
+
+               **Resumen:** <1-2 frases de qué pide o reporta el issue>
+
+               **Labels aplicados:** `label1`, `label2`, ...
+
+               **Zona del código afectada**
+               - `game.js:<líneas>` — `<función>()` — por qué es relevante
+               (agrega más líneas si aplica; si no hay código involucrado, indica "N/A")
+
+               **Causa probable / análisis**
+               <para bugs: hipótesis de causa raíz basada en el código; para features: cómo encajaría
+               en la arquitectura actual>
+
+               **Enfoque de solución propuesto**
+               1. ...
+               2. ...
+
+               **Criterios de aceptación**
+               - [ ] ...
+
+               **Riesgos y efectos colaterales**
+               - ...
+
+               **Información faltante**
+               <solo si aplica; si no falta nada, omite esta sección>
+
+               ---
+               _Comenta `@claude implementa esto` en este issue para que Claude genere el código de
+               la solución en un PR._
+
+               Antes de comentar, revisa si ya existe un comentario propio que empiece con el
+               marcador `<!-- claude-triage -->` (usa
+               `gh issue view ${{ github.event.issue.number }} --repo ${{ github.repository }} --json comments`).
+               - Si NO existe: créalo con `gh issue comment ${{ github.event.issue.number }} --repo ${{ github.repository }} --body-file <archivo>`.
+               - Si SÍ existe (esto pasa cuando el issue fue editado): actualízalo con
+                 `gh issue comment ${{ github.event.issue.number }} --repo ${{ github.repository }} --edit-last --body-file <archivo>`
+                 en lugar de crear un comentario nuevo.
+
+            No modifiques código, no crees commits ni PRs en este workflow: solo etiqueta y comenta.
