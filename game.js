@@ -13,6 +13,11 @@ const COLORS = [
   '#e57373', // Z - red
   '#7986cb', // J - indigo
   '#ffb74d', // L - orange
+  '#f06292', // 8  + (plus)   - rosa
+  '#4db6ac', // 9  U          - teal
+  '#a1887f', // 10 Y          - marrón
+  '#fff176', // 11 single 1x1 - amarillo brillante (recompensa)
+  '#78909c', // 12 3x3 hueco  - gris (reto)
 ];
 
 const PIECES = [
@@ -24,9 +29,23 @@ const PIECES = [
   [[5,5,0],[0,5,5],[0,0,0]],                  // Z
   [[6,0,0],[6,6,6],[0,0,0]],                  // J
   [[0,0,7],[7,7,7],[0,0,0]],                  // L
+  [[0,8,0],[8,8,8],[0,8,0]],                     // 8  + (plus), 5 bloques
+  [[9,0,9],[9,9,9],[0,0,0]],                     // 9  U, 5 bloques
+  [[0,10,0,0],[10,10,0,0],[0,10,0,0],[0,10,0,0]],// 10 Y, 5 bloques
+  [[11]],                                        // 11 single 1x1
+  [[12,12,12],[12,0,12],[12,12,12]],             // 12 3x3 hueco, 8 bloques
 ];
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
+
+const PENTOMINOES = [8, 9, 10];   // +, U, Y
+const SINGLE = 11;
+const HOLLOW = 12;
+
+const PENTO_MIN_LEVEL = 3;
+const PENTO_CHANCE = 0.10;
+const HOLLOW_MIN_LEVEL = 5;
+const HOLLOW_CHANCE = 0.03;
 
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
@@ -40,16 +59,27 @@ const overlayTitle = document.getElementById('overlay-title');
 const overlayScore = document.getElementById('overlay-score');
 const restartBtn = document.getElementById('restart-btn');
 
-let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
+let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, rewardPending;
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
 }
 
-function randomPiece() {
-  const type = Math.floor(Math.random() * 7) + 1;
+function makePiece(type) {
   const shape = PIECES[type].map(row => [...row]);
   return { type, shape, x: Math.floor(COLS / 2) - Math.floor(shape[0].length / 2), y: 0 };
+}
+
+function randomPiece() {
+  let type;
+  if (level >= HOLLOW_MIN_LEVEL && Math.random() < HOLLOW_CHANCE) {
+    type = HOLLOW;
+  } else if (level >= PENTO_MIN_LEVEL && Math.random() < PENTO_CHANCE) {
+    type = PENTOMINOES[Math.floor(Math.random() * PENTOMINOES.length)];
+  } else {
+    type = Math.floor(Math.random() * 7) + 1;
+  }
+  return makePiece(type);
 }
 
 function collide(shape, ox, oy) {
@@ -108,6 +138,7 @@ function clearLines() {
     score += (LINE_SCORES[cleared] || 0) * level;
     level = Math.floor(lines / 10) + 1;
     dropInterval = Math.max(100, 1000 - (level - 1) * 90);
+    if (cleared === 4) rewardPending = true;
     updateHUD();
   }
 }
@@ -144,6 +175,10 @@ function lockPiece() {
 function spawn() {
   current = next;
   next = randomPiece();
+  if (rewardPending) {
+    next = makePiece(SINGLE);
+    rewardPending = false;
+  }
   if (collide(current.shape, current.x, current.y)) {
     endGame();
   }
@@ -263,6 +298,7 @@ function init() {
   level = 1;
   paused = false;
   gameOver = false;
+  rewardPending = false;
   dropInterval = 1000;
   dropAccum = 0;
   lastTime = performance.now();
