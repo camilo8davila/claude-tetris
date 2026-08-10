@@ -504,7 +504,14 @@ document.addEventListener('keydown', e => {
   updateHUD();
 });
 
-restartBtn.addEventListener('click', init);
+restartBtn.addEventListener('click', () => {
+  // Si hay un récord recién calificado pendiente de guardar (input de nombre
+  // visible), confirmar antes de reiniciar para no perderlo en silencio.
+  if (pendingEntry && !confirm('Tienes un récord sin guardar. ¿Reiniciar de todas formas y perderlo?')) {
+    return;
+  }
+  init();
+});
 
 playBtn.addEventListener('click', () => {
   startScreen.classList.add('hidden');

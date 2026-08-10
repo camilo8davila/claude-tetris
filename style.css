@@ -166,10 +166,6 @@ kbd {
   background: #9bbdff;
 }
 
-.game-container.hidden {
-  display: none;
-}
-
 #overlay-stats {
   font-family: 'Courier New', Courier, monospace;
   font-size: 12px;
@@ -188,10 +184,6 @@ kbd {
   align-items: center;
   justify-content: center;
   min-width: 340px;
-}
-
-.start-screen.hidden {
-  display: none;
 }
 
 .start-box {
@@ -307,10 +299,6 @@ kbd {
   display: flex;
   gap: 8px;
   align-items: center;
-}
-
-.name-entry.hidden {
-  display: none;
 }
 
 #name-input {
