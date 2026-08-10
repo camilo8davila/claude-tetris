@@ -47,6 +47,11 @@ const PENTO_CHANCE = 0.10;
 const HOLLOW_MIN_LEVEL = 5;
 const HOLLOW_CHANCE = 0.03;
 
+// Tabla de récords locales
+const HIGHSCORES_KEY = 'tetris.highscores';
+const MAX_HIGHSCORES = 5;
+const MAX_NAME_LEN = 12;
+
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
 const nextCanvas = document.getElementById('next-canvas');
@@ -57,9 +62,24 @@ const levelEl = document.getElementById('level');
 const overlay = document.getElementById('overlay');
 const overlayTitle = document.getElementById('overlay-title');
 const overlayScore = document.getElementById('overlay-score');
+const overlayStats = document.getElementById('overlay-stats');
 const restartBtn = document.getElementById('restart-btn');
 
+const startScreen = document.getElementById('start-screen');
+const gameContainer = document.getElementById('game-container');
+const startScoresTable = document.getElementById('start-scores-table');
+const playBtn = document.getElementById('play-btn');
+const startResetBtn = document.getElementById('start-reset-btn');
+
+const nameEntry = document.getElementById('name-entry');
+const nameInput = document.getElementById('name-input');
+const saveNameBtn = document.getElementById('save-name-btn');
+const overlayScoresTable = document.getElementById('overlay-scores-table');
+const overlayResetBtn = document.getElementById('overlay-reset-btn');
+
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, rewardPending;
+let combo, maxCombo, maxLines; // racha de líneas consecutivas y máximos de la partida
+let pendingEntry; // registro de récord pendiente de nombre, o null
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
@@ -139,8 +159,12 @@ function clearLines() {
     level = Math.floor(lines / 10) + 1;
     dropInterval = Math.max(100, 1000 - (level - 1) * 90);
     if (cleared === 4) rewardPending = true;
+    combo++;
+    if (combo > maxCombo) maxCombo = combo;
+    if (cleared > maxLines) maxLines = cleared;
     updateHUD();
   }
+  return cleared;
 }
 
 function ghostY() {
@@ -168,7 +192,8 @@ function softDrop() {
 
 function lockPiece() {
   merge();
-  clearLines();
+  const cleared = clearLines();
+  if (cleared === 0) combo = 0; // se rompe la racha si esta pieza no limpió líneas
   spawn();
 }
 
@@ -253,12 +278,145 @@ function drawNext() {
       drawBlock(nextCtx, offX + c, offY + r, shape[r][c], NB);
 }
 
+// ---- Tabla de récords (localStorage) ----
+// Todas las lecturas/escrituras van envueltas en try/catch: localStorage puede
+// fallar en file:// o en modo privado, y el juego debe seguir funcionando igual.
+
+function loadHighscores() {
+  try {
+    const raw = localStorage.getItem(HIGHSCORES_KEY);
+    if (!raw) return [];
+    const data = JSON.parse(raw);
+    return Array.isArray(data) ? data : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveHighscores(list) {
+  try {
+    localStorage.setItem(HIGHSCORES_KEY, JSON.stringify(list));
+  } catch (e) {
+    // sin persistencia disponible: se ignora silenciosamente
+  }
+}
+
+function resetHighscores() {
+  try {
+    localStorage.removeItem(HIGHSCORES_KEY);
+  } catch (e) {
+    // sin persistencia disponible: se ignora silenciosamente
+  }
+}
+
+// ¿La puntuación entraría en el top 5 actual?
+function qualifiesForHighscore(points) {
+  const list = loadHighscores();
+  if (list.length < MAX_HIGHSCORES) return true;
+  return points > list[list.length - 1].score;
+}
+
+// Inserta un nuevo récord, reordena por puntuación y recorta al top 5.
+// Devuelve el índice (0-based) donde quedó insertado, o -1 si no entró.
+function addHighscore(entry) {
+  const list = loadHighscores();
+  list.push(entry);
+  list.sort((a, b) => b.score - a.score);
+  const trimmed = list.slice(0, MAX_HIGHSCORES);
+  saveHighscores(trimmed);
+  return trimmed.indexOf(entry);
+}
+
+// Renderiza la tabla de récords en el <table> dado usando siempre textContent
+// (nunca innerHTML con datos de usuario) para evitar cualquier riesgo de XSS
+// con nombres arbitrarios. `highlightIndex` resalta la fila recién insertada.
+function renderHighscoresTable(tableEl, highlightIndex) {
+  const list = loadHighscores();
+  tableEl.innerHTML = '';
+
+  if (list.length === 0) {
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 4;
+    cell.className = 'scores-empty';
+    cell.textContent = 'Sin récords todavía';
+    row.appendChild(cell);
+    tableEl.appendChild(row);
+    return;
+  }
+
+  list.forEach((entry, i) => {
+    const row = document.createElement('tr');
+    if (i === highlightIndex) row.classList.add('highlight-row');
+
+    const values = [
+      String(i + 1),
+      entry.name,
+      Number(entry.score).toLocaleString(),
+      `Nivel ${entry.level} · ${entry.lines} líneas`,
+    ];
+    values.forEach(text => {
+      const td = document.createElement('td');
+      td.textContent = text;
+      row.appendChild(td);
+    });
+    tableEl.appendChild(row);
+  });
+}
+
+// Sanea el nombre introducido por el jugador: recorta espacios y longitud,
+// y usa un valor por defecto si queda vacío.
+function sanitizeName(raw) {
+  const trimmed = (raw || '').trim().slice(0, MAX_NAME_LEN);
+  return trimmed || 'Jugador';
+}
+
+function saveHighscoreName() {
+  if (!pendingEntry) return;
+  pendingEntry.name = sanitizeName(nameInput.value);
+  const idx = addHighscore(pendingEntry);
+  pendingEntry = null;
+  nameEntry.classList.add('hidden');
+  renderHighscoresTable(overlayScoresTable, idx);
+  renderHighscoresTable(startScoresTable, -1);
+}
+
+function handleResetHighscores() {
+  if (!confirm('¿Seguro que quieres borrar todos los récords?')) return;
+  resetHighscores();
+  renderHighscoresTable(startScoresTable, -1);
+  renderHighscoresTable(overlayScoresTable, -1);
+}
+
 function endGame() {
   gameOver = true;
   cancelAnimationFrame(animId);
   overlayTitle.textContent = 'GAME OVER';
   overlayScore.textContent = `Puntuación: ${score.toLocaleString()}`;
+  overlayStats.textContent = `Combo máximo: ${maxCombo} · Líneas máximas en un clear: ${maxLines}`;
+  overlayScoresTable.classList.remove('hidden');
+  overlayResetBtn.classList.remove('hidden');
   overlay.classList.remove('hidden');
+
+  if (qualifiesForHighscore(score)) {
+    pendingEntry = {
+      name: '',
+      score,
+      lines,
+      level,
+      maxCombo,
+      maxLines,
+      date: new Date().toISOString(),
+    };
+    nameInput.value = '';
+    nameEntry.classList.remove('hidden');
+    renderHighscoresTable(overlayScoresTable, -1);
+    nameInput.focus();
+  } else {
+    pendingEntry = null;
+    nameEntry.classList.add('hidden');
+    renderHighscoresTable(overlayScoresTable, -1);
+  }
 }
 
 function togglePause() {
@@ -271,6 +429,11 @@ function togglePause() {
     cancelAnimationFrame(animId);
     overlayTitle.textContent = 'PAUSA';
     overlayScore.textContent = '';
+    overlayStats.textContent = '';
+    nameEntry.classList.add('hidden');
+    overlayScoresTable.innerHTML = '';
+    overlayScoresTable.classList.add('hidden');
+    overlayResetBtn.classList.add('hidden');
     overlay.classList.remove('hidden');
   }
 }
@@ -299,6 +462,10 @@ function init() {
   paused = false;
   gameOver = false;
   rewardPending = false;
+  combo = 0;
+  maxCombo = 0;
+  maxLines = 0;
+  pendingEntry = null;
   dropInterval = 1000;
   dropAccum = 0;
   lastTime = performance.now();
@@ -306,6 +473,8 @@ function init() {
   spawn();
   updateHUD();
   overlay.classList.add('hidden');
+  overlayStats.textContent = '';
+  nameEntry.classList.add('hidden');
   cancelAnimationFrame(animId);
   animId = requestAnimationFrame(loop);
 }
@@ -337,4 +506,23 @@ document.addEventListener('keydown', e => {
 
 restartBtn.addEventListener('click', init);
 
-init();
+playBtn.addEventListener('click', () => {
+  startScreen.classList.add('hidden');
+  gameContainer.classList.remove('hidden');
+  init();
+});
+
+saveNameBtn.addEventListener('click', saveHighscoreName);
+nameInput.addEventListener('keydown', e => {
+  if (e.code === 'Enter') {
+    e.preventDefault();
+    saveHighscoreName();
+  }
+});
+
+startResetBtn.addEventListener('click', handleResetHighscores);
+overlayResetBtn.addEventListener('click', handleResetHighscores);
+
+// Pantalla de inicio: se muestra el top 5 de récords; el juego arranca
+// únicamente al pulsar "Jugar" (antes se llamaba a init() automáticamente aquí).
+renderHighscoresTable(startScoresTable, -1);

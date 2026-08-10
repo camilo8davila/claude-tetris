@@ -9,7 +9,19 @@
 <body>
   <div class="wrapper">
     <h1 class="game-title">TETRIS</h1>
-    <div class="game-container">
+
+    <div id="start-screen" class="start-screen">
+      <div class="start-box">
+        <h2 class="start-heading">Récords</h2>
+        <table id="start-scores-table" class="scores-table"></table>
+        <div class="start-actions">
+          <button id="play-btn">Jugar</button>
+          <button id="start-reset-btn" class="reset-btn">Resetear récords</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="game-container hidden" id="game-container">
       <canvas id="board" width="300" height="600"></canvas>
 
       <aside class="panel">
@@ -48,7 +60,19 @@
       <div class="overlay-box">
         <p id="overlay-title">GAME OVER</p>
         <p id="overlay-score"></p>
-        <button id="restart-btn">Reiniciar</button>
+        <p id="overlay-stats"></p>
+
+        <div id="name-entry" class="name-entry hidden">
+          <input id="name-input" type="text" maxlength="12" placeholder="Tu nombre" autocomplete="off" />
+          <button id="save-name-btn">Guardar</button>
+        </div>
+
+        <table id="overlay-scores-table" class="scores-table"></table>
+
+        <div class="overlay-actions">
+          <button id="restart-btn">Reiniciar</button>
+          <button id="overlay-reset-btn" class="reset-btn">Resetear récords</button>
+        </div>
       </div>
     </div>
   </div>
